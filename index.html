@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>İletişim &amp; Karar Simülasyonu</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span id="player-brand-title">İletişim Simülasyonu</span>
+      </div>
+      <span id="player-mode-pill" class="badge">Yükleniyor...</span>
+    </header>
+
+    <main id="player-root" style="flex:1"></main>
+  </div>
+
+  <!-- Firebase Realtime DB SDK (yalnızca firebase-config.js doldurulunca devreye girer) -->
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+  <!-- Veri-odaklı senaryo yedeği (file:// çift tıklama için CORS'suz) -->
+  <script src="data/scenarios-bundle.js"></script>
+  <!-- Firebase config (boşsa otomatik yerel sekme / offline moda düşer) -->
+  <script src="js/firebase-config.js"></script>
+  <!-- Çekirdek modüller -->
+  <script src="js/engine.js"></script>
+  <script src="js/audio-player.js"></script>
+  <script src="js/sync.js"></script>
+  <script src="js/character-stage.js"></script>
+  <script src="js/scenario-ui.js"></script>
+  <script src="js/player.js"></script>
+</body>
+</html>

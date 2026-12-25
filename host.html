@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sunum Ekranı — İletişim Simülasyonu</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div class="host-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span>İletişim Simülasyonu — Sunum Ekranı</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <span id="host-sync-badge" class="badge">Bağlanıyor...</span>
+        <a href="index.html" class="badge" style="text-decoration:none">Oyuncu Ekranı</a>
+      </div>
+    </header>
+
+    <nav id="host-phase-nav" class="phase-nav"></nav>
+    <main id="host-root"></main>
+  </div>
+
+  <!-- Firebase Realtime DB SDK + QR Kod üretici -->
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <!-- Veri-odaklı senaryo yedeği (file:// çift tıklama için CORS'suz) -->
+  <script src="data/scenarios-bundle.js"></script>
+  <!-- Firebase config (boşsa otomatik yerel sekme senkronu + offline yedek) -->
+  <script src="js/firebase-config.js"></script>
+  <!-- Çekirdek modüller -->
+  <script src="js/engine.js"></script>
+  <script src="js/audio-player.js"></script>
+  <script src="js/sync.js"></script>
+  <script src="js/character-stage.js"></script>
+  <script src="js/scenario-ui.js"></script>
+  <script src="js/host.js"></script>
+</body>
+</html>
