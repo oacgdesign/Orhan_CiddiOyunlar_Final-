@@ -78,13 +78,14 @@
     const speakerCognitiveLoadPct = Math.max(10, Math.min(100, 100 - loadLoss));
     const distractionLoadPct = 100 - speakerCognitiveLoadPct;
 
-    // Faz 1 Görünen Karar Puanı (yönlendirmesiz ama karar veren oyuncuyu tatmin eden skor)
-    let fakeScore = 100; // Tamamlama tabanı
-    if (rehearsed) fakeScore += 150;
-    if (interrupted) fakeScore += 150;
-    if (!interrupted && choiceStyle && choiceStyle !== 'timed_out') fakeScore += 100;
+    // Bölüm 1 Görünen Karar Puanı (ekrandaki "+10 Hızlı Cevap!" puanlarıyla tutarlı 10'luk ölçek)
+    let fakeScore = 20; // Tamamlama tabanı
+    fakeScore += trapsClicked * 10;
+    fakeScore += bubbleClicks * 10;
+    if (interrupted) fakeScore += 10;
+    if (!interrupted && choiceStyle && choiceStyle !== 'timed_out') fakeScore += 10;
     if (!interrupted && typeof input.choiceElapsedSec === 'number' && input.choiceElapsedSec <= 10) {
-      fakeScore += 50;
+      fakeScore += 10;
     }
 
     let colorTier = 'green';

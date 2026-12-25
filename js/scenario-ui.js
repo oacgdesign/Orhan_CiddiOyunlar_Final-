@@ -15,6 +15,24 @@
       .replace(/"/g, '&quot;');
   }
 
+  function showScorePop(anchorEl, text) {
+    const pop = document.createElement('div');
+    pop.className = 'score-pop';
+    pop.textContent = text || '+10 Hızlı Cevap!';
+    if (anchorEl && typeof anchorEl.getBoundingClientRect === 'function') {
+      const r = anchorEl.getBoundingClientRect();
+      pop.style.left = Math.round(r.left + r.width / 2) + 'px';
+      pop.style.top = Math.round(r.top + 8) + 'px';
+    } else {
+      pop.style.left = '50%';
+      pop.style.top = '45%';
+    }
+    document.body.appendChild(pop);
+    setTimeout(() => {
+      if (pop.parentNode) pop.parentNode.removeChild(pop);
+    }, 1200);
+  }
+
   function mountScenarioRunner(container, config) {
     const scenario = config.scenario;
     const mode = config.mode || 'active'; // 'cover' | 'xray' | 'active'
@@ -196,7 +214,8 @@
 
         if (mode === 'cover') {
           btn.classList.add('is-clicked-cover');
-          btn.innerHTML = `<span>✓ ${escapeHtml(item.text)}</span>`;
+          btn.innerHTML = `<span>✓ +10 Hızlı Cevap! — ${escapeHtml(item.text)}</span>`;
+          showScorePop(btn, '+10 Hızlı Cevap!');
         } else {
           btn.classList.add('is-clicked-active');
           btn.innerHTML = `<span>✗ Odağın dağıldı (${escapeHtml(item.xrayTag)})</span>`;
@@ -246,8 +265,9 @@
           state.trapsClickedIds.push(trap.id);
           const followText = trap.followUp || 'Seçimin kaydedildi — konuşma devam ediyor.';
           if (mode === 'cover') {
+            showScorePop(btn, '+10 Hızlı Cevap!');
             card.querySelector('.trap-actions').innerHTML =
-              `<div class="small" style="color:#fde68a;font-weight:600">${escapeHtml(followText)}</div>`;
+              `<div class="small" style="color:#fde68a;font-weight:700">+10 Hızlı Cevap! — ${escapeHtml(followText)}</div>`;
           } else {
             card.classList.add('trap-engaged');
             card.querySelector('.trap-actions').innerHTML =
@@ -334,8 +354,9 @@
         </div>
       `;
 
-      wrap.querySelector('#btn-dilemma-speak').addEventListener('click', () => {
+      wrap.querySelector('#btn-dilemma-speak').addEventListener('click', (ev) => {
         if (stage !== 'listening') return;
+        if (mode === 'cover') showScorePop(ev.currentTarget, '+10 Hızlı Cevap!');
         triggerEarlyInterrupt();
       });
 

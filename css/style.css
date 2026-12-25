@@ -1145,6 +1145,28 @@ h3 {
   animation: trapSlideIn 0.2s ease-out;
 }
 
+.score-pop {
+  position: fixed;
+  z-index: 120;
+  pointer-events: none;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f59e0b, #fbbf24);
+  color: #111827;
+  font-size: 0.92rem;
+  font-weight: 800;
+  box-shadow: 0 8px 24px rgba(245, 158, 11, 0.55);
+  transform: translate(-50%, -50%);
+  animation: floatScoreUp 1.15s ease-out forwards;
+}
+
+@keyframes floatScoreUp {
+  0% { opacity: 0; transform: translate(-50%, -30%) scale(0.8); }
+  18% { opacity: 1; transform: translate(-50%, -70%) scale(1.08); }
+  75% { opacity: 1; transform: translate(-50%, -140%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -190%) scale(0.96); }
+}
+
 .divider {
   height: 1px;
   background: var(--border);
