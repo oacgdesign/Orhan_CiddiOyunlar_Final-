@@ -11,13 +11,18 @@
 (function () {
   const root = document.getElementById('host-root');
   const syncBadge = document.getElementById('host-sync-badge');
+  const audioBadge = document.getElementById('host-audio-badge');
   const navEl = document.getElementById('host-phase-nav');
   const esc = window.ActiveScenarioUI.escapeHtml;
 
   const ROOM_ID = 'SINIF1';
+  const HOST_PIN = '2026'; // Sunum kontrol panelini meraklı öğrencilerden korumak için yönetici PIN'i
+  const PIN_SESSION_KEY = 'aktif_dinleme_host_pin_ok';
   let scenariosData = null;
   let sync = null;
   let audioCtrl = null;
+  let audioLoadedCount = 0;
+  let audioTotalCount = 5;
   let activeTab = 'intro'; // 'intro' | 'faz1' | 'reveal' | 'principles' | 'faz2' | 'compare' | 'closing'
   let principleIndex = 0; // 0..3 (tek tek slayt geçişi)
   let closingPage = 0; // 0: Gerçek Hayat Örnekleri, 1: Kapanış & Ürün Vizyonu
@@ -224,6 +229,7 @@
       const count = demoData
         ? 30
         : window.ActiveSync.countScenarioSubmissions(allSubmissions, phase, selectedId);
+      const audioReady = audioCtrl ? audioCtrl.isLoaded(selectedId) : false;
 
       // PROJEKTÖR GÜVENLİĞİ: Süre çubuğu, kalan süre veya sessizlik ipucu KESİNLİKLE YOK!
       root.innerHTML = `
@@ -248,18 +254,26 @@
             <h2>${esc(scenario.speakerName)} — ${esc(scenario.title)}</h2>
             <p class="muted small" style="margin-bottom:14px">${esc(scenario.contextHint)}</p>
 
+            ${
+              !audioReady
+                ? `<div class="card-subtle small" style="margin-bottom:12px;border-color:rgba(245,158,11,0.55);color:#fde68a">
+                    ⏳ Ses dosyaları yükleniyor (${audioLoadedCount}/${audioTotalCount})... Ses tamamen hazır olmadan başlatma kilitlidir.
+                   </div>`
+                : ''
+            }
+
             <div class="stage-viewport" style="min-height:280px;margin-bottom:14px">
               <div id="host-char-mount"></div>
               <div class="char-status-line">
                 <span id="host-live-dot" class="live-dot is-paused"></span>
-                <span id="host-play-status">Hazır — başlatıldığında ses ortak hoparlörden çalar.</span>
+                <span id="host-play-status">${audioReady ? 'Hazır — başlatıldığında ses ortak hoparlörden çalar.' : 'Ses dosyası yükleniyor...'}</span>
               </div>
             </div>
 
             <div class="btn-row">
-              <button type="button" id="btn-host-ready" class="btn btn-secondary">Kilidi Aç (Hazır)</button>
-              <button type="button" id="btn-host-start" class="btn ${phase === 1 ? 'btn-gold' : 'btn-green'}">▶ Senaryoyu Başlat</button>
-              <button type="button" id="btn-host-restart" class="btn btn-ghost">↺ Baştan Al</button>
+              <button type="button" id="btn-host-ready" class="btn btn-secondary" ${audioReady ? '' : 'disabled'}>Kilidi Aç (Hazır)</button>
+              <button type="button" id="btn-host-start" class="btn ${phase === 1 ? 'btn-gold' : 'btn-green'}" ${audioReady ? '' : 'disabled'}>▶ Senaryoyu Başlat</button>
+              <button type="button" id="btn-host-restart" class="btn btn-ghost" ${audioReady ? '' : 'disabled'}>↺ Baştan Al</button>
               <button type="button" id="btn-host-reveal-push" class="btn btn-secondary">Turu Kapat</button>
             </div>
           </div>
@@ -303,58 +317,65 @@
       });
 
       const launchPlayback = (isRestart) => {
+        if (!audioCtrl.isLoaded(selectedId)) return;
         if (hostTimelineTimer) { clearInterval(hostTimelineTimer); hostTimelineTimer = null; }
         if (audioCtrl) audioCtrl.stop();
         if (isRestart) runCounter += 1;
-        const startedAt = sync.getServerNow();
-        sync.publishRoomState({
-          phase,
-          scenarioId: selectedId,
-          status: 'playing',
-          startedAt,
-          runId: runCounter
-        });
 
         const statusEl = document.getElementById('host-play-status');
         const dotEl = document.getElementById('host-live-dot');
         const firedHostTraps = new Set();
 
-        audioCtrl.playScenario(scenario, {});
+        if (statusEl) statusEl.textContent = 'Ses başlatılıyor...';
 
-        hostTimelineTimer = setInterval(() => {
-          const el = (sync.getServerNow() - startedAt) / 1000;
+        // Firebase 'playing' sinyalini SES TAM HOPARLÖRDEN ÇALMAYA BAŞLADIĞI MİLİSANİYEDE gönder!
+        audioCtrl.playScenario(scenario, {
+          onActualStart: () => {
+            const startedAt = sync.getServerNow();
+            sync.publishRoomState({
+              phase,
+              scenarioId: selectedId,
+              status: 'playing',
+              startedAt,
+              runId: runCounter
+            });
 
-          (scenario.traps || []).forEach((trap) => {
-            if (trap.type !== 'rehearsal_trap' && el >= trap.startSec && !firedHostTraps.has(trap.id)) {
-              firedHostTraps.add(trap.id);
-              audioCtrl.playTrapSound(trap.type);
-            }
-          });
+            hostTimelineTimer = setInterval(() => {
+              const el = (sync.getServerNow() - startedAt) / 1000;
 
-          const windows = Array.isArray(scenario.silenceWindows)
-            ? scenario.silenceWindows
-            : scenario.silenceWindow
-              ? [scenario.silenceWindow]
-              : [];
-          const inSil = windows.some((w) => el >= w.startSec && el < w.endSec);
-          const confStart = Number(
-            scenario.confessionStartSec || (windows.length ? windows[windows.length - 1].endSec : scenario.durationSec * 0.6)
-          );
-          const inConf = el >= confStart && el < scenario.durationSec;
+              (scenario.traps || []).forEach((trap) => {
+                if (trap.type !== 'rehearsal_trap' && el >= trap.startSec && !firedHostTraps.has(trap.id)) {
+                  firedHostTraps.add(trap.id);
+                  audioCtrl.playTrapSound(trap.type);
+                }
+              });
 
-          if (hostCharStage) {
-            if (inSil) hostCharStage.setState('hesitate');
-            else if (inConf || el >= scenario.durationSec) hostCharStage.setState('vulnerable');
-            else hostCharStage.setState('talking');
+              const windows = Array.isArray(scenario.silenceWindows)
+                ? scenario.silenceWindows
+                : scenario.silenceWindow
+                  ? [scenario.silenceWindow]
+                  : [];
+              const inSil = windows.some((w) => el >= w.startSec && el < w.endSec);
+              const confStart = Number(
+                scenario.confessionStartSec || (windows.length ? windows[windows.length - 1].endSec : scenario.durationSec * 0.6)
+              );
+              const inConf = el >= confStart && el < scenario.durationSec;
+
+              if (hostCharStage) {
+                if (inSil) hostCharStage.setState('hesitate');
+                else if (inConf || el >= scenario.durationSec) hostCharStage.setState('vulnerable');
+                else hostCharStage.setState('talking');
+              }
+
+              if (dotEl) dotEl.classList.toggle('is-paused', inSil || el >= scenario.durationSec);
+              if (statusEl) {
+                if (inSil) statusEl.textContent = '...';
+                else if (el < scenario.durationSec) statusEl.textContent = 'Konuşuyor...';
+                else statusEl.textContent = 'Yanıtlar toplanıyor...';
+              }
+            }, 120);
           }
-
-          if (dotEl) dotEl.classList.toggle('is-paused', inSil || el >= scenario.durationSec);
-          if (statusEl) {
-            if (inSil) statusEl.textContent = '...';
-            else if (el < scenario.durationSec) statusEl.textContent = 'Konuşuyor...';
-            else statusEl.textContent = 'Yanıtlar toplanıyor...';
-          }
-        }, 120);
+        });
       };
 
       document.getElementById('btn-host-start').addEventListener('click', () => launchPlayback(false));
@@ -719,17 +740,71 @@
   }
 
   // ==========================================================================
-  // BOOTSTRAP
+  // BOOTSTRAP + SUNUCU PIN KİLİDİ + SES ÖNYÜKLEME
   // ==========================================================================
-  async function init() {
+  function renderPinGate(onUnlock) {
+    navEl.innerHTML = '';
+    syncBadge.textContent = 'Kilitli';
+    syncBadge.className = 'badge badge-gold';
+
+    root.innerHTML = `
+      <div class="card" style="max-width:440px;margin:48px auto;text-align:center">
+        <span class="badge badge-gold" style="margin-bottom:10px">Sunucu Erişimi</span>
+        <h2>Yönetici PIN Kodu</h2>
+        <p class="muted small" style="margin-bottom:16px">
+          Kontrol panelini açmak için sunucu PIN kodunu girin.
+        </p>
+        <input id="host-pin-input" type="password" inputmode="numeric" maxlength="8" class="input" placeholder="PIN Kodu" style="text-align:center;font-size:1.3rem;letter-spacing:0.25em;margin-bottom:10px" />
+        <div id="host-pin-err" class="small" style="color:#fca5a5;min-height:20px;margin-bottom:8px"></div>
+        <button type="button" id="btn-host-pin-submit" class="btn btn-gold">Paneli Aç</button>
+      </div>
+    `;
+
+    const inp = document.getElementById('host-pin-input');
+    const err = document.getElementById('host-pin-err');
+    const tryUnlock = () => {
+      if ((inp.value || '').trim() === HOST_PIN) {
+        sessionStorage.setItem(PIN_SESSION_KEY, '1');
+        onUnlock();
+      } else {
+        err.textContent = 'Hatalı PIN kodu.';
+        inp.value = '';
+        inp.focus();
+      }
+    };
+
+    document.getElementById('btn-host-pin-submit').addEventListener('click', tryUnlock);
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') tryUnlock();
+    });
+    setTimeout(() => inp.focus(), 50);
+  }
+
+  async function startHostApp() {
     try {
       scenariosData = await window.ActiveEngine.loadScenarios();
+      audioTotalCount = (scenariosData.scenarios || []).length;
       audioCtrl = window.ActiveAudio.createAudioController({ muted: false });
       sync = window.ActiveSync.createSync({ roomId: ROOM_ID, role: 'host' });
 
-      syncBadge.textContent =
-        sync.mode === 'firebase' ? 'Firebase Canlı Senkron' : 'Yerel Sekme Senkronu (Firebase Hazır)';
-      syncBadge.className = 'badge ' + (sync.mode === 'firebase' ? 'badge-green' : 'badge-cyan');
+      // Gerçek Firebase bağlantı durumunu (.info/connected) canlı izle
+      if (sync.onConnectionChange) {
+        sync.onConnectionChange((st) => {
+          if (st === 'connected') {
+            syncBadge.textContent = 'Firebase Canlı Senkron ✓';
+            syncBadge.className = 'badge badge-green';
+          } else if (st === 'connecting') {
+            syncBadge.textContent = 'Firebase Bağlanıyor...';
+            syncBadge.className = 'badge badge-gold';
+          } else if (st === 'blocked' || st === 'disconnected') {
+            syncBadge.textContent = 'Firebase Bağlanamadı (Hotspot / Offline)';
+            syncBadge.className = 'badge badge-red';
+          } else {
+            syncBadge.textContent = 'Yerel Sekme Senkronu';
+            syncBadge.className = 'badge badge-cyan';
+          }
+        });
+      }
 
       sync.onSubmissions((subs) => {
         allSubmissions = subs || {};
@@ -747,8 +822,34 @@
 
       renderNav();
       renderActiveTab();
+
+      // Tüm 5 .wav dosyasını arka planda RAM'e önyükle -> ses hazır olunca butonlar açılır
+      audioCtrl.preloadAll(scenariosData.scenarios, (loaded, total) => {
+        audioLoadedCount = loaded;
+        audioTotalCount = total;
+        if (audioBadge) {
+          if (loaded >= total) {
+            audioBadge.textContent = `Sesler Hazır (${loaded}/${total}) ✓`;
+            audioBadge.className = 'badge badge-green';
+          } else {
+            audioBadge.textContent = `Sesler yükleniyor (${loaded}/${total})...`;
+            audioBadge.className = 'badge badge-gold';
+          }
+        }
+        if (activeTab === 'faz1' || activeTab === 'faz2') {
+          if (!hostTimelineTimer) renderActiveTab();
+        }
+      });
     } catch (err) {
       root.innerHTML = `<div class="card"><h2>Host Başlatma Hatası</h2><p class="muted">${esc(err.message)}</p></div>`;
+    }
+  }
+
+  function init() {
+    if (sessionStorage.getItem(PIN_SESSION_KEY) === '1') {
+      startHostApp();
+    } else {
+      renderPinGate(startHostApp);
     }
   }
 

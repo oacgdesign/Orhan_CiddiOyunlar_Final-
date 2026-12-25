@@ -24,9 +24,16 @@
     const clientId = getOrCreateClientId();
     const stateListeners = [];
     const submissionListeners = [];
+    const connListeners = [];
 
     let serverOffsetMs = 0;
     let mode = 'local-tab';
+
+    const notifyConn = (status) => {
+      connListeners.forEach((fn) => {
+        try { fn(status); } catch (e) { console.error(e); }
+      });
+    };
 
     const notifyState = (st) => {
       stateListeners.forEach((fn) => {
@@ -56,9 +63,31 @@
         const db = window.firebase.database();
         mode = 'firebase';
 
+        let connStatus = 'connecting';
+        let everConnected = false;
+
         db.ref('.info/serverTimeOffset').on('value', (snap) => {
           serverOffsetMs = Number(snap.val() || 0);
         });
+
+        db.ref('.info/connected').on('value', (snap) => {
+          const isConn = Boolean(snap.val());
+          if (isConn) {
+            everConnected = true;
+            connStatus = 'connected';
+          } else {
+            connStatus = everConnected ? 'disconnected' : 'connecting';
+          }
+          notifyConn(connStatus);
+        });
+
+        // 6 saniye içinde Firebase WebSocket bağlanamazsa (okul güvenlik duvarı engeli vb.) açıkça bildir
+        setTimeout(() => {
+          if (!everConnected) {
+            connStatus = 'blocked';
+            notifyConn(connStatus);
+          }
+        }, 6000);
 
         const stateRef = db.ref('rooms/' + roomId + '/state');
         const subsRef = db.ref('rooms/' + roomId + '/submissions');
@@ -102,6 +131,10 @@
           onSubmissions: (cb) => {
             submissionListeners.push(cb);
             if (latestSubs !== null) setTimeout(() => cb(latestSubs), 0);
+          },
+          onConnectionChange: (cb) => {
+            connListeners.push(cb);
+            setTimeout(() => cb(connStatus), 0);
           }
         };
       } catch (err) {
@@ -198,6 +231,9 @@
       onSubmissions: (cb) => {
         submissionListeners.push(cb);
         setTimeout(() => cb(readLocalSubs()), 30);
+      },
+      onConnectionChange: (cb) => {
+        setTimeout(() => cb(mode), 0);
       }
     };
   }

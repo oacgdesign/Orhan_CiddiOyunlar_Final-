@@ -1,7 +1,9 @@
 // ============================================================================
-// Hibrit Ses Motoru: Gerçek TTS .mp3 -> Yoksa Tarayıcı Türkçe TTS Yedeği
-// + Web Audio API Bildirim ("dı-dı-dıt") ve İç Ses ("tınkkk") Efektleri
-// Sınıf Oyuncu Modunda (`muted: true`) ASLA ses çıkarmaz (yalnızca titreşim).
+// Hibrit Ses Motoru:
+//   - RAM Önyükleme (preloadAll / Blob URL önbelleği) -> 0 ms başlangıç gecikmesi
+//   - onActualStart geri bildirimi -> Host sesi tam başladığı milisaniyede telefonları tetikler
+//   - Web Audio API Bildirim ("dı-dı-dıt") ve İç Ses ("tınkkk") Efektleri
+//   - Sınıf Oyuncu Modunda (`muted: true`) ASLA ses çıkarmaz (yalnızca titreşim)
 // ============================================================================
 (function () {
   let sharedCtx = null;
@@ -16,15 +18,14 @@
     return sharedCtx;
   }
 
-  // Telefon mesaj bildirimi: belirgin "dı-dı-dıt!" (3 hızlı nota)
   function synthDididit() {
     const ctx = getAudioCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
     const notes = [
-      { f: 987.77, t: 0.0, d: 0.085 },   // B5
-      { f: 1174.66, t: 0.11, d: 0.085 }, // D6
-      { f: 1567.98, t: 0.22, d: 0.16 }   // G6
+      { f: 987.77, t: 0.0, d: 0.085 },
+      { f: 1174.66, t: 0.11, d: 0.085 },
+      { f: 1567.98, t: 0.22, d: 0.16 }
     ];
     notes.forEach((n) => {
       const osc = ctx.createOscillator();
@@ -41,12 +42,11 @@
     });
   }
 
-  // İç ses / cevap provası / düşünce uyaranı: çınlayan "tınkkk!" (kristal zil)
   function synthTinkkk() {
     const ctx = getAudioCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const freqs = [1318.51, 2637.02]; // E6 + üst harmonik E7
+    const freqs = [1318.51, 2637.02];
     freqs.forEach((freq, idx) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -79,6 +79,10 @@
     let timers = [];
     let active = false;
 
+    // Önyüklenmiş ses önbelleği (scenarioId -> blobUrl veya orijinal url)
+    const preloadedUrlMap = new Map();
+    const readyIds = new Set();
+
     function clearTimers() {
       timers.forEach((id) => clearTimeout(id));
       timers = [];
@@ -101,8 +105,64 @@
       }
     }
 
+    async function preloadScenario(scenario) {
+      if (muted || !scenario || !scenario.audioUrl) return true;
+      if (readyIds.has(scenario.id)) return true;
+
+      // HTTP/HTTPS ortamında tüm .wav baytlarını RAM'e indir (Blob URL -> 0 ms gecikme!)
+      if (window.location.protocol !== 'file:') {
+        try {
+          const res = await fetch(scenario.audioUrl);
+          if (res.ok) {
+            const blob = await res.blob();
+            const blobUrl = URL.createObjectURL(blob);
+            preloadedUrlMap.set(scenario.id, blobUrl);
+            readyIds.add(scenario.id);
+            return true;
+          }
+        } catch (_err) {
+          // Aşağıdaki <audio> önyükleme yedeğine düş
+        }
+      }
+
+      // file:// veya fetch yedeği: tarayıcı Audio nesnesiyle canplaythrough bekle
+      return new Promise((resolve) => {
+        const probe = new Audio();
+        probe.preload = 'auto';
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          preloadedUrlMap.set(scenario.id, scenario.audioUrl);
+          readyIds.add(scenario.id);
+          resolve(true);
+        };
+        probe.addEventListener('canplaythrough', finish, { once: true });
+        probe.addEventListener('loadeddata', finish, { once: true });
+        probe.addEventListener('error', finish, { once: true });
+        setTimeout(finish, 4000);
+        probe.src = scenario.audioUrl;
+        probe.load();
+      });
+    }
+
+    async function preloadAll(scenarios, onProgress) {
+      const list = Array.isArray(scenarios) ? scenarios : [];
+      let loaded = 0;
+      if (onProgress) onProgress(loaded, list.length);
+      for (const sc of list) {
+        await preloadScenario(sc);
+        loaded += 1;
+        if (onProgress) onProgress(loaded, list.length, sc.id);
+      }
+      return true;
+    }
+
+    function isLoaded(scenarioId) {
+      return muted || readyIds.has(scenarioId);
+    }
+
     function playTrapSound(trapType) {
-      // Mobilde destekleniyorsa kısa titreşim (sınıf modunda sessiz dikkat çekici)
       if (navigator.vibrate) {
         try {
           if (trapType === 'external_notification') navigator.vibrate([70, 50, 70, 50, 90]);
@@ -117,6 +177,7 @@
     function playFallbackTTS(scenario, callbacks) {
       const cb = callbacks || {};
       if (cb.onMode) cb.onMode('tts-fallback');
+      if (cb.onActualStart) cb.onActualStart('tts-fallback');
 
       const sw = scenario.silenceWindow || (scenario.silenceWindows && scenario.silenceWindows[0]) || null;
       const silenceStartMs = sw ? Math.round((sw.startSec || 16) * 1000) : null;
@@ -163,14 +224,14 @@
 
       if (muted) {
         if (cb.onMode) cb.onMode('muted-class');
+        if (cb.onActualStart) cb.onActualStart('muted-class');
         return;
       }
 
-      // Kullanıcı etkileşimi sırasında AudioContext'i uyandır (bildirim sesleri için)
       getAudioCtx();
 
-      // Önce gerçek TTS .mp3 dosyasını dene; yoksa anında tarayıcı TTS yedeğine geç
-      const audio = new Audio(scenario.audioUrl);
+      const src = preloadedUrlMap.get(scenario.id) || scenario.audioUrl;
+      const audio = new Audio(src);
       htmlAudio = audio;
       let settled = false;
 
@@ -187,7 +248,8 @@
         () => {
           if (settled || !active) return;
           settled = true;
-          if (cb.onMode) cb.onMode('mp3');
+          if (cb.onMode) cb.onMode('audio');
+          if (cb.onActualStart) cb.onActualStart('audio');
         },
         { once: true }
       );
@@ -198,7 +260,7 @@
             try { audio.pause(); } catch (_e) {}
             fallback();
           }
-        }, 3500)
+        }, 4500)
       );
 
       try {
@@ -212,6 +274,9 @@
     }
 
     return {
+      preloadScenario,
+      preloadAll,
+      isLoaded,
       playScenario,
       playTrapSound,
       stop,
